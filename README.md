@@ -17,7 +17,7 @@ A production-grade Retrieval-Augmented Generation (RAG) platform designed to par
 
 1. **Clone the project repository:**
    ```bash
-   git clone [https://github.com/YOUR_USERNAME/Multi-Doc-Research-Assistant.git](https://github.com/YOUR_USERNAME/Multi-Doc-Research-Assistant.git)
+   git clone [https://github.com/Jonassss99/Multi-Doc-Research-Assistant.git](https://github.com/YOUR_USERNAME/Multi-Doc-Research-Assistant.git)
    cd Multi-Doc-Research-Assistant
 
 2. **Initialize a localized environment and install packages:**
