@@ -74,6 +74,6 @@ def query_assistant(user_question: str):
 
 # Verification block for testing execution
 if __name__ == "__main__":
-    test_query = "Explain how the functionality of the AES algorithms is inspected?"
+    test_query = "Explain the main findings and methodologies used in the research papers I uploaded."
     answer = query_assistant(test_query)
     print(f"\n💡 Response:\n{answer}")

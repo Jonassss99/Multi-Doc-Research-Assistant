@@ -1,78 +1,74 @@
 import os
 import shutil
-from langchain_community.document_loaders import TextLoader
+import re
+from langchain_community.document_loaders import PyMuPDFLoader
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_chroma import Chroma
 
 import config
 
-def load_single_document(file_path: str):
-    print(f"\n--- Step 1: Loading document from {file_path} ---")
-    if not os.path.exists(file_path):
-        raise FileNotFoundError(f"Missing file at: {file_path}")
+def handle_pdfs():
+    print("\n--- Step 1: Scanning and parsing PDF files ---")
+    all_documents = []
+
+    if not os.path.exists(config.DATA_DIR):
+        return []
     
-    # TextLoader handles opening and reading text files safely
-    loader = TextLoader(file_path, encoding='utf-8')
-    raw_docs = loader.load()
+    # Gather all PDF files
+    file_list = [f for f in os.listdir(config.DATA_DIR) if f.endswith('.pdf')]
 
-    # --- DATA SANITIZATION LOOP ---
-    print("Sanitizing text data (removing non-breaking spaces and hidden layout noise)...")
-    for doc in raw_docs:
-        # 1. Replace hidden non-breaking spaces (\xa0) with clean normal spaces
-        cleaned_text = doc.page_content.replace('\xa0', ' ')
-        
-        # 2. Normalize messy multiple spaces into a single space
-        import re
-        cleaned_text = re.sub(r' +', ' ', cleaned_text)
-        
-        # Assign the fully scrubbed text back to the document object
-        doc.page_content = cleaned_text
-    # ---------------------------------------
+    if not file_list:
+        print("No PDF files found.")
+        return []
+    
+    for file_name in file_list:
+        file_path = os.path.join(config.DATA_DIR, file_name)
+        print(f"Parsing PDF document: '{file_name}'...")
 
-    print(f"Successfully loaded {len(raw_docs)} document(s).\n")
-    return raw_docs
+        # Use PyMuPDFLoader to handle academic research papers with multiple columns effectively
+        loader = PyMuPDFLoader(file_path)
+        pages = loader.load()
+
+        # Sanitize text formatting anomalies
+        for page in pages:
+            cleaned_text = page.page_content.replace('\r\n', '\n').replace('\xa0', ' ')
+            cleaned_text = re.sub(r' +', ' ', cleaned_text)
+            page.page_content = cleaned_text
+            
+        all_documents.extend(pages)
+
+    print(f"Successfully loaded and sanitized {len(all_documents)} total page segments.")
+    return all_documents
 
 def split_documents(raw_docs):
-    print(f"--- Step 2: Chunking text into smaller blocks ---")
-
-    # Define a safe baseline size: 500 characters (~100 words) per chunk
-    # with a 50-character overlap to maintain context between boundaries
+    print(f"\n--- Step 2: Chunking text into smaller blocks ---")
     text_splitter = RecursiveCharacterTextSplitter(
         chunk_size=config.CHUNK_SIZE,
         chunk_overlap=config.CHUNK_OVERLAP,
+        separators=["\n\n", "\n", " ", ""],
         length_function=len
     )
 
     chunks = text_splitter.split_documents(raw_docs)
-    print(f"Created {len(chunks)} distinct text chunks from the original text.\n")
+    print(f"Created {len(chunks)} distinct text chunks.")
     return chunks
 
 def store_in_vector_db(chunks, persist_directory: str):
-    print(f"--- Step 3 & 4: Generating Embeddings & Saving to ChromaDB --- ")
-
-    # Initialize the specific local embedding function explicitly 
-    print(f"Loading local embedding model: '{config.EMBEDDING_MODEL_NAME}'...\n")
-    embedding_model = HuggingFaceEmbeddings(
-        model_name=config.EMBEDDING_MODEL_NAME
-    )
+    print(f"\n--- Step 3 & 4: Rebuilding Local ChromaDB Index --- ")
+    embedding_model = HuggingFaceEmbeddings(model_name=config.EMBEDDING_MODEL_NAME)
 
     # Create the vector database and write data to disk
-    print("Computing vectors and writing to disk...\n")
     vector_store = Chroma.from_documents(
         documents=chunks,
         embedding=embedding_model,
         persist_directory=persist_directory
     )
 
-    print(f"Vector database successfully created and saved at: '{persist_directory}'\n") 
+    print(f"Vector database successfully updated at: '{persist_directory}'") 
     return vector_store
 
 def run_ingestion_pipeline():
-    os.makedirs(config.DATA_DIR, exist_ok=True)
-    # Define file paths
-    source_file = os.path.join(config.DATA_DIR, "sample.txt")
-
     # --- CLEAR PREVIOUS FRAGMENTS ---
     if os.path.exists(config.DB_DIR):
         print(f"🧹 Found an existing database at '{config.DB_DIR}'. Clearing old data indices...")
@@ -85,10 +81,15 @@ def run_ingestion_pipeline():
     # -----------------------------------------------------------
 
     # Execute the pipeline sequentially
-    raw_docs = load_single_document(source_file)
+    raw_docs = handle_pdfs()
+    if not raw_docs:
+        print("Skipping DB generation: No source PDF data found.")
+        return False
+    
     text_chunks = split_documents(raw_docs)
-    vector_db = store_in_vector_db(text_chunks, config.DB_DIR)
-    print("🎉 Ingestion Pipeline Completed Cleanly with a Fresh Index!!")
+    store_in_vector_db(text_chunks, config.DB_DIR)
+    print("\n🎉 Ingestion Pipeline Complete!")
+    return True
 
 if __name__ == "__main__":
     run_ingestion_pipeline()
